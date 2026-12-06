@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/egoist/mygo"
 )
 
-func (s Selection) Read(ctx context.Context, allowInput bool) (string, uintptr, error) {
+func (s Selection) Read(ctx context.Context, allowInput bool, bounds *mygo.Rectangle) (string, uintptr, error) {
 	if err := ctx.Err(); err != nil {
 		return "", 0, err
 	}
@@ -40,7 +42,7 @@ func (s Selection) Read(ctx context.Context, allowInput bool) (string, uintptr, 
 		candidates = append(candidates, focused)
 		defer mac.release(focused)
 	}
-	if s.window != 0 && s.point != (Point{}) {
+	if s.window != 0 && s.hasPoint {
 		var element objc.ID
 		if mac.elementAt(app, float32(s.point.X), float32(s.point.Y), &element) == 0 {
 			for element != 0 {
@@ -62,7 +64,11 @@ func (s Selection) Read(ctx context.Context, allowInput bool) (string, uintptr, 
 		if err := ctx.Err(); err != nil {
 			return "", 0, err
 		}
-		value, blocked, err := selectedMacText(element, allowInput)
+		var candidateBounds *mygo.Rectangle
+		if text == "" {
+			candidateBounds = bounds
+		}
+		value, blocked, err := selectedMacText(element, allowInput, candidateBounds)
 		if blocked || err != nil {
 			return "", 0, err
 		}
@@ -79,7 +85,7 @@ func (s Selection) Read(ctx context.Context, allowInput bool) (string, uintptr, 
 	return text, target, nil
 }
 
-func selectedMacText(element objc.ID, allowInput bool) (text string, blocked bool, err error) {
+func selectedMacText(element objc.ID, allowInput bool, bounds *mygo.Rectangle) (text string, blocked bool, err error) {
 	for _, attribute := range []string{"AXRole", "AXSubrole"} {
 		var value objc.ID
 		if mac.attribute(element, macString(attribute), &value) != 0 {
@@ -103,6 +109,9 @@ func selectedMacText(element objc.ID, allowInput bool) (text string, blocked boo
 		text = objc.Send[string](selected, objc.RegisterName("UTF8String"))
 		mac.release(selected)
 		if text != "" {
+			if bounds != nil {
+				*bounds = selectedMacBounds(element)
+			}
 			return text, false, nil
 		}
 	} else if err := macSelectionError(status); err != nil {
@@ -122,7 +131,43 @@ func selectedMacText(element objc.ID, allowInput bool) (text string, blocked boo
 		return "", false, nil
 	}
 	defer mac.release(selected)
-	return objc.Send[string](selected, objc.RegisterName("UTF8String")), false, nil
+	text = objc.Send[string](selected, objc.RegisterName("UTF8String"))
+	if text != "" && bounds != nil {
+		*bounds = macRangeBounds(element, marker, "AXBoundsForTextMarkerRange")
+	}
+	return text, false, nil
+}
+
+func selectedMacBounds(element objc.ID) mygo.Rectangle {
+	for _, pair := range [][2]string{
+		{"AXSelectedTextRange", "AXBoundsForRange"},
+		{"AXSelectedTextMarkerRange", "AXBoundsForTextMarkerRange"},
+	} {
+		var selection objc.ID
+		if mac.attribute(element, macString(pair[0]), &selection) == 0 && selection != 0 {
+			bounds := macRangeBounds(element, selection, pair[1])
+			mac.release(selection)
+			if bounds.Width > 0 && bounds.Height > 0 {
+				return bounds
+			}
+		}
+	}
+	return mygo.Rectangle{}
+}
+
+func macRangeBounds(element, selection objc.ID, attribute string) mygo.Rectangle {
+	var value objc.ID
+	if mac.parameterizedAttribute(element, macString(attribute), selection, &value) != 0 || value == 0 {
+		return mygo.Rectangle{}
+	}
+	defer mac.release(value)
+	var rect [4]float64
+	if !mac.getRect(value, 3, &rect) || rect[2] <= 0 || rect[3] <= 0 { // kAXValueCGRectType
+		return mygo.Rectangle{}
+	}
+	x := int(math.Floor(rect[0]))
+	screen := mygo.Screen.PrimaryDisplay().Bounds
+	return mygo.Rectangle{X: x, Y: screen.Y + screen.Height - int(math.Ceil(rect[1]+rect[3])), Width: int(math.Ceil(rect[0]+rect[2])) - x, Height: int(math.Ceil(rect[1]+rect[3])) - int(math.Floor(rect[1]))}
 }
 
 func macSelectionError(status int32) error {

@@ -54,11 +54,22 @@ var icons = func() map[string]*ui.SVG {
 
 // iconButton uses MyGo's standard Button and Icon, including focus and tooltips.
 func iconButton(c *ui.Context, name, label string) ui.Element {
+	return iconButtonWithTooltip(c, name, label, true)
+}
+
+func iconButtonWithoutTooltip(c *ui.Context, name, label string) ui.Element {
+	return iconButtonWithTooltip(c, name, label, false)
+}
+
+func iconButtonWithTooltip(c *ui.Context, name, label string, withTooltip bool) ui.Element {
 	t := c.Theme()
 	c.Key(label)
-	b := ui.Button(c, "").Label(label).Tooltip(label).Size(t.Space(7), t.Space(7)).Padding(0).Radius(t.Radius).Border(0, ui.Transparent).Background(ui.Transparent).Children(func() { ui.Icon(c, icons[name]).Size(t.Rem(1.3), t.Rem(1.3)) })
+	b := ui.Button(c, "").Label(label).Size(t.Space(7), t.Space(7)).Padding(0).Radius(t.Radius).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(t.Text).Children(func() { ui.Icon(c, icons[name]).Size(t.Rem(1.3), t.Rem(1.3)).TextColor(t.Text) })
+	if withTooltip {
+		b.Tooltip(label)
+	}
 	if b.Hovered() {
-		b.Background(t.SurfaceHover)
+		b.Background(t.SurfaceHover).TextColor(t.Text)
 	}
 	return b
 }

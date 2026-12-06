@@ -76,16 +76,16 @@ func TestWindowsPowerShellUTF8(t *testing.T) {
 	}
 }
 
-func TestWindowsSelectionRejectsReleaseOutsideSourceWindow(t *testing.T) {
+func TestWindowsSelectionRejectsPointOutsideSourceWindow(t *testing.T) {
 	target := ActiveWindow()
 	if target == 0 {
 		t.Skip("no foreground window in this session")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // Rejected gestures must return without calling UI Automation.
+	cancel() // Invalid source points are rejected before entering UI Automation.
 	selection := Selection{point: Point{-1 << 31, -1 << 31}, window: target}
-	if text, window, err := selection.Read(ctx, true); text != "" || window != 0 || err != nil {
-		t.Fatalf("gesture outside the source window: text=%q window=%v err=%v", text, window, err)
+	if text, window, err := selection.Read(ctx, true, nil); text != "" || window != 0 || err != nil {
+		t.Fatalf("point outside the source window: text=%q window=%v err=%v", text, window, err)
 	}
 }
 

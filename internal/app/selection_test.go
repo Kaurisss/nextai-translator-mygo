@@ -22,6 +22,24 @@ func TestSelectionToolbarFitsFourActions(t *testing.T) {
 	}
 }
 
+func TestSelectionToolbarPosition(t *testing.T) {
+	area := mygo.Rectangle{X: -1200, Y: 40, Width: 1200, Height: 800}
+	for _, test := range []struct {
+		name   string
+		bounds mygo.Rectangle
+		want   mygo.Point
+	}{
+		{"below multiline selection", mygo.Rectangle{X: -950, Y: 80, Width: 500, Height: 72}, mygo.Point{X: -950, Y: 160}},
+		{"above selection at work area edge", mygo.Rectangle{X: -90, Y: 780, Width: 60, Height: 25}, mygo.Point{X: -144, Y: 732}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := selectionToolbarPosition(test.bounds, area, 144, 40); got != test.want {
+				t.Fatalf("position = %+v, want %+v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestSelectionDismissCancelsOnlySelectionWork(t *testing.T) {
 	for _, fromSelection := range []bool{true, false} {
 		a := testApp(t)

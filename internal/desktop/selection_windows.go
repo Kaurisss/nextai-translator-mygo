@@ -3,10 +3,13 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"math"
 	"runtime"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/egoist/mygo"
 )
 
 var windowFromPhysicalPoint = user32.NewProc("WindowFromPhysicalPoint")
@@ -91,6 +94,8 @@ var (
 	uiaUninitialize     = uiaOle32.NewProc("CoUninitialize")
 	uiaCreateInstance   = uiaOle32.NewProc("CoCreateInstance")
 	uiaVariantClear     = uiaOleAut32.NewProc("VariantClear")
+	uiaArrayDestroy     = uiaOleAut32.NewProc("SafeArrayDestroy")
+	uiaFreeMemory       = uiaOle32.NewProc("CoTaskMemFree")
 	uiaStringLen        = uiaOleAut32.NewProc("SysStringLen")
 	uiaFreeString       = uiaOleAut32.NewProc("SysFreeString")
 	clsidCUIAutomation8 = syscall.GUID{Data1: 0xe22ad333, Data2: 0xb25f, Data3: 0x460c, Data4: [8]byte{0x83, 0xd0, 0x05, 0x81, 0x10, 0x73, 0x95, 0xc9}}
@@ -102,6 +107,7 @@ var (
 const (
 	uiaElementFromPoint = 7
 	uiaRawViewWalker    = 16
+	uiaArrayToRects     = 46
 	uiaConnectionLimit  = 61
 	uiaTransactionLimit = 63
 	uiaGetParent        = 3
@@ -115,6 +121,7 @@ const (
 	uiaArrayElement     = 4
 	uiaCompareEndpoints = 5
 	uiaGetAttribute     = 9
+	uiaGetBounds        = 10
 	uiaGetText          = 12
 )
 
@@ -126,7 +133,7 @@ func (obj *uiaObject) call(slot int, args ...uintptr) bool {
 	return int32(r) >= 0
 }
 
-func (s Selection) Read(ctx context.Context, allowInput bool) (string, uintptr, error) {
+func (s Selection) Read(ctx context.Context, allowInput bool, bounds *mygo.Rectangle) (string, uintptr, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	restore, err := attachInputDesktop()
@@ -157,14 +164,14 @@ func (s Selection) Read(ctx context.Context, allowInput bool) (string, uintptr, 
 	if previous, _, _ := selectionDPI.Call(^uintptr(3)); previous != 0 {
 		defer selectionDPI.Call(previous)
 	}
-	text := s.readText(ctx, automation, allowInput)
+	text := s.readText(ctx, automation, allowInput, bounds)
 	if ctx.Err() != nil || text == "" || ActiveWindow() != s.window {
 		return "", 0, nil
 	}
 	return text, s.window, nil
 }
 
-func (s Selection) readText(ctx context.Context, automation *uiaObject, allowInput bool) string {
+func (s Selection) readText(ctx context.Context, automation *uiaObject, allowInput bool, bounds *mygo.Rectangle) string {
 	var walker, element *uiaObject
 	if !automation.call(uiaRawViewWalker, uintptr(unsafe.Pointer(&walker))) || walker == nil {
 		return ""
@@ -189,7 +196,7 @@ func (s Selection) readText(ctx context.Context, automation *uiaObject, allowInp
 				if ctx.Err() != nil || ActiveWindow() != s.window {
 					return ""
 				}
-				if text, blocked := selectedUIAText(candidate, allowInput); blocked || text != "" {
+				if text, blocked := selectedUIAText(automation, candidate, allowInput, bounds, s); blocked || text != "" {
 					return text
 				}
 			}
@@ -204,7 +211,7 @@ func (s Selection) readText(ctx context.Context, automation *uiaObject, allowInp
 	return ""
 }
 
-func selectedUIAText(element *uiaObject, allowInput bool) (text string, blocked bool) {
+func selectedUIAText(automation, element *uiaObject, allowInput bool, bounds *mygo.Rectangle, source Selection) (text string, blocked bool) {
 	var pattern, ranges, selection *uiaObject
 	var supported, count, endpoints int32
 	if !element.call(uiaGetPatternAs, 10014, uintptr(unsafe.Pointer(&iidUITextPattern)), uintptr(unsafe.Pointer(&pattern))) || pattern == nil {
@@ -243,5 +250,48 @@ func selectedUIAText(element *uiaObject, allowInput bool) (text string, blocked 
 	}
 	defer uiaFreeString.Call(uintptr(unsafe.Pointer(value)))
 	n, _, _ := uiaStringLen.Call(uintptr(unsafe.Pointer(value)))
+	if n != 0 && bounds != nil {
+		*bounds = selectedUIABounds(automation, selection, source)
+	}
 	return string(utf16.Decode(unsafe.Slice(value, int(n)))), false
+}
+
+func selectedUIABounds(automation, selection *uiaObject, source Selection) mygo.Rectangle {
+	var array uintptr
+	if !selection.call(uiaGetBounds, uintptr(unsafe.Pointer(&array))) || array == 0 {
+		return mygo.Rectangle{}
+	}
+	defer uiaArrayDestroy.Call(array)
+	type rect struct{ left, top, right, bottom int32 }
+	var rects *rect
+	var count int32
+	if !automation.call(uiaArrayToRects, array, uintptr(unsafe.Pointer(&rects)), uintptr(unsafe.Pointer(&count))) || rects == nil {
+		return mygo.Rectangle{}
+	}
+	defer uiaFreeMemory.Call(uintptr(unsafe.Pointer(rects)))
+	var bounds rect
+	for _, line := range unsafe.Slice(rects, max(0, int(count))) {
+		if line.left >= line.right || line.top >= line.bottom {
+			continue
+		}
+		if bounds == (rect{}) {
+			bounds = line
+		} else {
+			bounds = rect{min(bounds.left, line.left), min(bounds.top, line.top), max(bounds.right, line.right), max(bounds.bottom, line.bottom)}
+		}
+	}
+	if bounds == (rect{}) {
+		return mygo.Rectangle{}
+	}
+	display := mygo.Screen.DisplayNearestPoint(source.position)
+	if display.ScaleFactor <= 0 {
+		return mygo.Rectangle{}
+	}
+	toDIP := func(px int32) int { return int(math.Round(float64(px) / display.ScaleFactor)) }
+	return mygo.Rectangle{
+		X:      source.position.X + toDIP(bounds.left-source.point.X),
+		Y:      source.position.Y + toDIP(bounds.top-source.point.Y),
+		Width:  max(1, toDIP(bounds.right-bounds.left)),
+		Height: max(1, toDIP(bounds.bottom-bounds.top)),
+	}
 }

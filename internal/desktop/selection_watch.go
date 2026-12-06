@@ -21,7 +21,7 @@ func WatchSelections(onSelection func(Selection), onDismiss func(mygo.Point, boo
 		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
 		var gesture selectionGesture
-		var window uintptr
+		var source Selection
 		previous := readInput()
 		for {
 			select {
@@ -43,15 +43,14 @@ func WatchSelections(onSelection func(Selection), onDismiss func(mygo.Point, boo
 				if !leftChanged {
 					continue
 				}
-				physical, err := PointerPosition()
 				if current.left {
-					window = 0
-					if err == nil {
-						window = selectionWindowAt(physical)
+					source = Selection{}
+					if physical, err := PointerPosition(); err == nil {
+						source = Selection{Position: point, position: point, point: physical, window: selectionWindowAt(physical), hasPoint: true}
 					}
 					gesture.press(point)
-				} else if gesture.release(point, now) && err == nil {
-					onSelection(Selection{Position: point, point: physical, window: window})
+				} else if gesture.release(point, now) && source.window != 0 {
+					onSelection(source)
 				}
 			}
 		}

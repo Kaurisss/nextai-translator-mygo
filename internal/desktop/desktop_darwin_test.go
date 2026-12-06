@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/egoist/mygo"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -56,6 +57,8 @@ func TestMacSelectedTextSupportsSafariAndProtectsInputs(t *testing.T) {
 			case "AXSelectedTextMarkerRange":
 				textReads++
 				value = test.marker
+			case "AXSelectedTextRange":
+				value = test.plain
 			}
 			if value == "" {
 				return -25205
@@ -68,15 +71,35 @@ func TestMacSelectedTextSupportsSafariAndProtectsInputs(t *testing.T) {
 			return 0
 		}
 		mac.parameterizedAttribute = func(_ objc.ID, name, marker objc.ID, out *objc.ID) int32 {
-			if objc.Send[string](name, objc.RegisterName("UTF8String")) != "AXStringForTextMarkerRange" {
-				t.Fatal("Safari marker was read with the wrong parameterized attribute")
+			switch attr := objc.Send[string](name, objc.RegisterName("UTF8String")); attr {
+			case "AXStringForTextMarkerRange", "AXBoundsForTextMarkerRange":
+				if test.marker == "" {
+					t.Fatalf("unexpected marker attribute %s", attr)
+				}
+			case "AXBoundsForRange":
+				if test.plain == "" {
+					t.Fatalf("unexpected range attribute %s", attr)
+				}
+			default:
+				t.Fatalf("unexpected attribute %s", attr)
 			}
 			*out = marker.Send(objc.RegisterName("retain"))
 			return 0
 		}
-		text, blocked, err := selectedMacText(0, test.allowInput)
+		mac.getRect = func(_ objc.ID, _ uint32, out *[4]float64) bool {
+			*out = [4]float64{-100, 25, 60, 12}
+			return true
+		}
+		var bounds, wantBounds mygo.Rectangle
+		if test.want != "" {
+			wantBounds = mygo.Rectangle{X: -100, Y: 25, Width: 60, Height: 12}
+		}
+		text, blocked, err := selectedMacText(0, test.allowInput, &bounds)
 		if err != nil || text != test.want || blocked != test.blocked || blocked && textReads != 0 {
 			t.Errorf("%s: text=%q blocked=%v textReads=%d err=%v", test.name, text, blocked, textReads, err)
+		}
+		if bounds != wantBounds {
+			t.Errorf("%s: bounds=%+v, want %+v", test.name, bounds, wantBounds)
 		}
 	}
 }
@@ -118,7 +141,7 @@ func TestMacSelectionErrors(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := (Selection{}).Read(ctx, true); !errors.Is(err, context.Canceled) {
+	if _, _, err := (Selection{}).Read(ctx, true, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("selection cancellation: %v", err)
 	}
 	if _, err := OCR(ctx, ""); !errors.Is(err, context.Canceled) {

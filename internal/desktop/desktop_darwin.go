@@ -23,6 +23,7 @@ var mac struct {
 	createApp              func(int32) objc.ID
 	attribute              func(objc.ID, objc.ID, *objc.ID) int32
 	parameterizedAttribute func(objc.ID, objc.ID, objc.ID, *objc.ID) int32
+	getRect                func(objc.ID, uint32, *[4]float64) bool
 	elementAt              func(objc.ID, float32, float32, *objc.ID) int32
 	settable               func(objc.ID, objc.ID, *bool) int32
 	setTimeout             func(objc.ID, float32) int32
@@ -45,6 +46,7 @@ var loadMac = sync.OnceValue(func() error {
 		{"AXUIElementCreateSystemWide", &mac.createSystem},
 		{"AXUIElementCreateApplication", &mac.createApp}, {"AXUIElementCopyAttributeValue", &mac.attribute},
 		{"AXUIElementCopyParameterizedAttributeValue", &mac.parameterizedAttribute},
+		{"AXValueGetValue", &mac.getRect},
 		{"AXUIElementCopyElementAtPosition", &mac.elementAt},
 		{"AXUIElementIsAttributeSettable", &mac.settable}, {"AXUIElementSetMessagingTimeout", &mac.setTimeout},
 		{"CGEventCreateKeyboardEvent", &mac.createKey}, {"CGEventSetFlags", &mac.setFlags}, {"CGEventPost", &mac.postEvent},
@@ -84,7 +86,7 @@ func CopySelection(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	text, _, err := (Selection{window: ActiveWindow()}).Read(ctx, true)
+	text, _, err := (Selection{window: ActiveWindow()}).Read(ctx, true, nil)
 	if err != nil {
 		return err
 	}

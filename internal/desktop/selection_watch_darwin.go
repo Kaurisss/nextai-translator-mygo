@@ -14,7 +14,7 @@ func WatchSelections(onSelection func(Selection), onDismiss func(mygo.Point, boo
 		return nil, err
 	}
 	var gesture selectionGesture
-	var source uintptr
+	var source Selection
 	active := true
 	handle := func(event objc.ID) {
 		if !active {
@@ -24,11 +24,11 @@ func WatchSelections(onSelection func(Selection), onDismiss func(mygo.Point, boo
 		switch objc.Send[uint64](event, objc.RegisterName("type")) {
 		case 1: // NSEventTypeLeftMouseDown
 			onDismiss(point, true)
-			source = ActiveWindow()
+			source = Selection{Position: point, position: point, window: ActiveWindow(), point: Point{X: int32(point.X), Y: int32(point.Y)}, hasPoint: true}
 			gesture.press(point)
 		case 2: // NSEventTypeLeftMouseUp
 			if gesture.release(point, time.Now()) {
-				onSelection(Selection{Position: point, point: Point{X: int32(point.X), Y: int32(point.Y)}, window: source})
+				onSelection(source)
 			}
 		case 3, 10: // Right mouse down, key down.
 			gesture.armed = false

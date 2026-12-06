@@ -119,6 +119,7 @@ func (a *App) applyTheme(c *ui.Context) {
 	}
 	theme.Accent, theme.AccentText, theme.Focus = theme.Text, theme.Background, theme.Text
 	theme.AccentHover, theme.AccentPressed = theme.TextMuted, theme.Text
+	theme.Inverse, theme.InverseText = theme.Text, theme.Background
 	theme.ScrollbarStyle.TrackWidth, theme.ScrollbarStyle.ThumbWidth = 8, 8
 	c.SetTheme(&theme)
 }

@@ -1,6 +1,6 @@
 # NextAI Translator Native
 
-基于 [nextai-translator](https://github.com/nextai-translator/nextai-translator) 使用 Go 和 MyGo v0.9.1 重构的原生桌面翻译应用，支持 Windows、macOS 和 Linux。窗口内容由 `github.com/egoist/mygo/ui` 直接绘制。
+基于 [nextai-translator](https://github.com/nextai-translator/nextai-translator) 使用 Go 和 MyGo v0.11.1 重构的原生桌面翻译应用，支持 Windows、macOS 和 Linux。窗口内容由 `github.com/egoist/mygo/ui` 直接绘制。
 
 ## 下载
 

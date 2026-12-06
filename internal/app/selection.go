@@ -74,7 +74,8 @@ func (a *App) selectionGesture(watchGeneration uint64, selection desktop.Selecti
 		a.selectionCancel = cancel
 		go func() {
 			defer cancel()
-			text, target, err := selection.Read(ctx, allowInput)
+			var bounds mygo.Rectangle
+			text, target, err := selection.Read(ctx, allowInput, &bounds)
 			a.update(func() {
 				if a.selectionGeneration != generation || a.stopSelectionWatch == nil || a.Data.Settings.SelectInputText != allowInput || a.busy || a.systemBusy || mygo.App.IsActive() {
 					return
@@ -92,29 +93,34 @@ func (a *App) selectionGesture(watchGeneration uint64, selection desktop.Selecti
 				if action := a.selectionAction("translate"); a.Data.Settings.AutoTranslate && action != "" {
 					a.runSelectionAction(action)
 				} else if a.Data.Settings.ShowSelectionIcon {
-					a.showSelectionIcon(selection.Position, generation)
+					if bounds.Width <= 0 || bounds.Height <= 0 {
+						bounds = mygo.Rectangle{X: selection.Position.X, Y: selection.Position.Y, Width: 1, Height: 1}
+					}
+					a.showSelectionIcon(bounds)
 				}
 			})
 		}()
 	})
 }
 
-func (a *App) showSelectionIcon(point mygo.Point, generation uint64) {
+func (a *App) showSelectionIcon(bounds mygo.Rectangle) {
 	if a.selectionIcon == nil {
 		a.selectionIcon = mygo.NewWindow(mygo.WindowOptions{Title: "NextAI Translator", Width: 144, Height: 40, Hidden: true, Frameless: true, DisableResize: true, AlwaysOnTop: true, SkipTaskbar: true, Content: ui.View(a.selectionToolbar)})
 	}
-	area := mygo.Screen.DisplayNearestPoint(point).WorkArea
+	area := mygo.Screen.DisplayMatching(bounds).WorkArea
 	width, height := a.selectionIcon.Size()
-	position := positionNearPointer(mygo.Point{X: point.X + 8, Y: point.Y + 8}, area, width, height)
+	position := selectionToolbarPosition(bounds, area, width, height)
 	a.selectionIcon.SetPosition(position.X, position.Y)
 	a.selectionIcon.ShowInactive()
-	time.AfterFunc(5*time.Second, func() {
-		a.update(func() {
-			if a.selectionGeneration == generation && a.selectionIcon != nil {
-				a.selectionIcon.Hide()
-			}
-		})
-	})
+}
+
+func selectionToolbarPosition(bounds, area mygo.Rectangle, width, height int) mygo.Point {
+	const gap = 8
+	y := bounds.Y + bounds.Height + gap
+	if y+height > area.Y+area.Height {
+		y = bounds.Y - gap - height
+	}
+	return positionNearPointer(mygo.Point{X: bounds.X, Y: y}, area, width, height)
 }
 
 func (a *App) selectionToolbar(c *ui.Context) {
@@ -125,7 +131,7 @@ func (a *App) selectionToolbar(c *ui.Context) {
 			{"translate", "翻译"}, {"polishing", "润色"}, {"summarize", "总结"}, {"analyze", "分析"},
 		} {
 			action := a.selectionAction(button.id)
-			if iconButton(c, button.id, a.tr(button.label)).Size(32, 32).Disabled(action == "" || a.busy || a.systemBusy).Clicked() {
+			if iconButtonWithoutTooltip(c, button.id, a.tr(button.label)).Size(32, 32).Disabled(action == "" || a.busy || a.systemBusy).Clicked() {
 				a.runSelectionAction(action)
 			}
 		}
