@@ -18,6 +18,10 @@ func (s Selection) Read(ctx context.Context, allowInput bool, bounds *mygo.Recta
 	if err := loadMac(); err != nil {
 		return "", 0, err
 	}
+	screen := mygo.Rectangle{}
+	if bounds != nil {
+		screen = mygo.Screen.PrimaryDisplay().Bounds
+	}
 	target := ActiveWindow()
 	if target == 0 || s.window != 0 && s.window != target {
 		return "", 0, nil
@@ -68,7 +72,7 @@ func (s Selection) Read(ctx context.Context, allowInput bool, bounds *mygo.Recta
 		if text == "" {
 			candidateBounds = bounds
 		}
-		value, blocked, err := selectedMacText(element, allowInput, candidateBounds)
+		value, blocked, err := selectedMacText(element, allowInput, candidateBounds, screen)
 		if blocked || err != nil {
 			return "", 0, err
 		}
@@ -85,7 +89,7 @@ func (s Selection) Read(ctx context.Context, allowInput bool, bounds *mygo.Recta
 	return text, target, nil
 }
 
-func selectedMacText(element objc.ID, allowInput bool, bounds *mygo.Rectangle) (text string, blocked bool, err error) {
+func selectedMacText(element objc.ID, allowInput bool, bounds *mygo.Rectangle, screen mygo.Rectangle) (text string, blocked bool, err error) {
 	for _, attribute := range []string{"AXRole", "AXSubrole"} {
 		var value objc.ID
 		if mac.attribute(element, macString(attribute), &value) != 0 {
@@ -110,7 +114,7 @@ func selectedMacText(element objc.ID, allowInput bool, bounds *mygo.Rectangle) (
 		mac.release(selected)
 		if text != "" {
 			if bounds != nil {
-				*bounds = selectedMacBounds(element)
+				*bounds = selectedMacBounds(element, screen)
 			}
 			return text, false, nil
 		}
@@ -133,19 +137,19 @@ func selectedMacText(element objc.ID, allowInput bool, bounds *mygo.Rectangle) (
 	defer mac.release(selected)
 	text = objc.Send[string](selected, objc.RegisterName("UTF8String"))
 	if text != "" && bounds != nil {
-		*bounds = macRangeBounds(element, marker, "AXBoundsForTextMarkerRange")
+		*bounds = macRangeBounds(element, marker, "AXBoundsForTextMarkerRange", screen)
 	}
 	return text, false, nil
 }
 
-func selectedMacBounds(element objc.ID) mygo.Rectangle {
+func selectedMacBounds(element objc.ID, screen mygo.Rectangle) mygo.Rectangle {
 	for _, pair := range [][2]string{
 		{"AXSelectedTextRange", "AXBoundsForRange"},
 		{"AXSelectedTextMarkerRange", "AXBoundsForTextMarkerRange"},
 	} {
 		var selection objc.ID
 		if mac.attribute(element, macString(pair[0]), &selection) == 0 && selection != 0 {
-			bounds := macRangeBounds(element, selection, pair[1])
+			bounds := macRangeBounds(element, selection, pair[1], screen)
 			mac.release(selection)
 			if bounds.Width > 0 && bounds.Height > 0 {
 				return bounds
@@ -155,7 +159,7 @@ func selectedMacBounds(element objc.ID) mygo.Rectangle {
 	return mygo.Rectangle{}
 }
 
-func macRangeBounds(element, selection objc.ID, attribute string) mygo.Rectangle {
+func macRangeBounds(element, selection objc.ID, attribute string, screen mygo.Rectangle) mygo.Rectangle {
 	var value objc.ID
 	if mac.parameterizedAttribute(element, macString(attribute), selection, &value) != 0 || value == 0 {
 		return mygo.Rectangle{}
@@ -166,7 +170,6 @@ func macRangeBounds(element, selection objc.ID, attribute string) mygo.Rectangle
 		return mygo.Rectangle{}
 	}
 	x := int(math.Floor(rect[0]))
-	screen := mygo.Screen.PrimaryDisplay().Bounds
 	return mygo.Rectangle{X: x, Y: screen.Y + screen.Height - int(math.Ceil(rect[1]+rect[3])), Width: int(math.Ceil(rect[0]+rect[2])) - x, Height: int(math.Ceil(rect[1]+rect[3])) - int(math.Floor(rect[1]))}
 }
 

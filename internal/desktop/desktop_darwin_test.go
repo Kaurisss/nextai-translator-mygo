@@ -92,9 +92,9 @@ func TestMacSelectedTextSupportsSafariAndProtectsInputs(t *testing.T) {
 		}
 		var bounds, wantBounds mygo.Rectangle
 		if test.want != "" {
-			wantBounds = mygo.Rectangle{X: -100, Y: 25, Width: 60, Height: 12}
+			wantBounds = mygo.Rectangle{X: -100, Y: 63, Width: 60, Height: 12}
 		}
-		text, blocked, err := selectedMacText(0, test.allowInput, &bounds)
+		text, blocked, err := selectedMacText(0, test.allowInput, &bounds, mygo.Rectangle{Height: 100})
 		if err != nil || text != test.want || blocked != test.blocked || blocked && textReads != 0 {
 			t.Errorf("%s: text=%q blocked=%v textReads=%d err=%v", test.name, text, blocked, textReads, err)
 		}
